@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="robots" content="noindex,nofollow">
+<title>Кнопка</title>
+<style>
+#bz,#bz *{box-sizing:border-box;margin:0}
+#bz{position:fixed;inset:0;z-index:99999;background:#edf3f0;color:#123529;font:700 20px/1.2 "Avenir Next Condensed","Avenir Next","Roboto Condensed",Arial,sans-serif;display:flex;flex-direction:column;padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom));-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:manipulation;overflow:auto}
+#bz h2{font-size:34px;line-height:1;margin:8px 0 16px}
+#bz .names{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#bz .names button{font:inherit;font-size:22px;border:0;border-radius:14px;padding:18px 8px;background:#123529;color:#fff}
+#bz .names button.c0{background:#d2322b}#bz .names button.c1{background:#1c66c9}#bz .names button.c2{background:#17191a}
+#bz p{font-size:17px;margin:22px 0 10px;color:#5d756b}#bz .names.col{grid-template-columns:1fr}#bz .names.one{grid-template-columns:repeat(3,1fr)}#bz .names.one button{font-size:17px;padding:14px 4px}
+#bz .head{display:flex;justify-content:space-between;align-items:center;font-size:18px;min-height:40px}
+#bz .head button{font:inherit;border:0;background:none;color:inherit;text-decoration:underline;padding:8px 0}
+#bz .hit{flex:1;border:0;border-radius:28px;font:800 clamp(44px,17vw,110px)/1 "Avenir Next Condensed","Avenir Next","Roboto Condensed",Arial,sans-serif;color:#fff;background:var(--c);margin-top:10px;touch-action:none;transition:filter .12s,transform .06s;padding:12px;-webkit-tap-highlight-color:transparent}
+#bz .hit small{display:block;font-size:24px;font-weight:700;margin-top:14px;line-height:1.2}
+#bz .hit.dim{filter:saturate(.35) brightness(.62)}
+#bz .hit.mine{background:#0d6b3f}
+#bz .hit:active{transform:scale(.985)}
+#bz .net{font-size:15px;text-align:center;min-height:20px;padding-top:8px;color:#5d756b}
+</style>
+</head>
+<body>
+<!--НАЧАЛО-->
+<div id="bz"></div>
+<script>
+(()=>{"use strict";
+/* Связь игры и телефонов: маленький клиент MQTT поверх WebSocket, сам переподключается. */
+const BROKERS=['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt'];
+function Link(sub,onMsg,onState){
+  const enc=new TextEncoder(),dec=new TextDecoder(),L=BROKERS.map(url=>({url,ok:false,tries:0}));
+  const str=s=>{const b=enc.encode(s);return[b.length>>8,b.length&255,...b]};
+  const pkt=(h,body)=>{const l=[];let n=body.length;do{let d=n&127;n>>=7;if(n)d|=128;l.push(d)}while(n);return new Uint8Array([h,...l,...body])};
+  function open(c){
+    let ws,buf=new Uint8Array(0),ka=0,seen=Date.now();
+    try{ws=c.ws=new WebSocket(c.url,'mqtt')}catch(e){return again(c)}
+    ws.binaryType='arraybuffer';
+    ws.onopen=()=>ws.send(pkt(0x10,[...str('MQTT'),4,2,0,40,...str('sv'+Math.random().toString(36).slice(2,13))]));
+    ws.onmessage=e=>{seen=Date.now();const a=new Uint8Array(e.data),b=new Uint8Array(buf.length+a.length);b.set(buf);b.set(a,buf.length);buf=b;
+      for(;;){if(buf.length<2)return;let n=0,m=0,i=1,d;do{if(i>=buf.length)return;d=buf[i++];n|=(d&127)<<m;m+=7}while(d&128);if(buf.length<i+n)return;
+        const t=buf[0]>>4,p=buf.slice(i,i+n);buf=buf.slice(i+n);
+        if(t===2&&p[1]===0){ws.send(pkt(0x82,[0,1,...str(sub),0]));c.ok=true;c.tries=0;onState(state());ka=setInterval(()=>{if(Date.now()-seen>50000)return ws.close();try{ws.send(new Uint8Array([0xC0,0]))}catch(e){}},20000)}
+        if(t===3){const k=(p[0]<<8)|p[1];let o=null;try{o=JSON.parse(dec.decode(p.slice(2+k)))}catch(e){}if(o)onMsg(o)}}};
+    ws.onclose=()=>{clearInterval(ka);c.ok=false;onState(state());again(c)};
+  }
+  function again(c){clearTimeout(c.t);c.t=setTimeout(()=>open(c),Math.min(8000,600*2**c.tries++))}
+  const state=()=>L.filter(c=>c.ok).length;
+  L.forEach(open);
+  return{state,send(topic,o,keep){const m=pkt(0x30|(keep?1:0),[...str(topic),...enc.encode(JSON.stringify(o))]);L.forEach(c=>{if(c.ok)try{c.ws.send(m)}catch(e){}})},
+    wake(){L.forEach(c=>{if(!c.ok&&(!c.ws||c.ws.readyState>1)){c.tries=0;clearTimeout(c.t);open(c)}})}};
+}
+
+const box=document.getElementById('bz'),ABC='абвгдежзийклмнопрстуфхцчшщъыьэюяё',LAT='abcdefghijklmnopqrstuvwxyz0123456';
+const TEAM=['Красная команда','Синяя команда','Чёрная команда'],COL=['#d2322b','#1c66c9','#17191a'];
+const [r0,raw]=decodeURIComponent(location.hash.slice(1)).split('!'),room=r0||'uc7k2m9x4r';
+const names=(raw||'').split('_').filter(Boolean).map(s=>s.split('-').map(w=>{const r=[...w].map(c=>c==='.'?'.':ABC[LAT.indexOf(c)]||'').join('');return r.charAt(0).toUpperCase()+r.slice(1)}).join(' '));
+if(!room){box.innerHTML='<h2>Наведите камеру на код на экране ведущего</h2>';return}
+const id=Math.random().toString(36).slice(2,8),IN='svk/'+room+'/g',OUT='svk/'+room+'/p';
+let me=null;try{const v=sessionStorage.getItem('bz-'+room);if(v!=null&&v!=='')me=+v}catch(e){}
+let G={n:0,s:'w',o:[0,0,0],m:[]},best=null,sent=-1,early=0,note='',net=0,lockT=0;
+const team=()=>me>=100?me-100:G.m[me]!=null&&G.m[me]>=0?G.m[me]:null;
+const now=()=>performance.now();
+const link=Link(IN,o=>{
+  if(o.r===id){const t=now(),rtt=t-o.a;if(!best||rtt<best.rtt||t-best.at>90000)best={rtt,off:o.T+rtt/2-t,at:t};return}
+  if(o.n==null||o.g<G.g||(o.g===G.g&&o.n<=G.n))return;const was=G.s;if(o.g!==G.g){sent=-1;early=0;best=null;sync(4)}G=o;note='';
+  if(o.s==='o'&&was!=='o'&&early){lockT=now()+1000;setTimeout(draw,1010)}if(o.s!=='r')early=0;
+  draw()},k=>{net=k;if(k){hello();sync(4)}draw()});
+function hello(){if(me!=null)link.send(OUT,{i:me,d:id,h:1})}
+function sync(k){for(let j=0;j<k;j++)setTimeout(()=>link.send(OUT,{d:id,a:now()}),j*350)}
+setInterval(()=>{hello();sync(1)},15000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){link.wake();hello();sync(3);awake()}});
+async function awake(){try{if(navigator.wakeLock)await navigator.wakeLock.request('screen')}catch(e){}}
+function press(e){e.preventDefault();const t=team();if(t==null)return;
+  if(navigator.vibrate)navigator.vibrate(40);
+  if(G.s==='o'&&!G.o[t]&&sent!==G.n&&now()>lockT){sent=G.n;link.send(OUT,{i:me,d:id,n:G.n,t:best?now()+best.off:null});note='Принято';draw()}
+  else if(G.s==='r'&&!early){early=1;link.send(OUT,{i:me,d:id,n:G.n,f:1});note='Рано! Секунда штрафа';draw()}
+  else if(G.s==='w'){link.send(OUT,{i:me,d:id,n:G.n,k:1});note='Кнопка работает';draw();setTimeout(()=>{if(note==='Кнопка работает'){note='';draw()}},900)}}
+function draw(){
+  const nt=net?'':'Подключаюсь к игре...';
+  if(me==null){const trio=TEAM.map((n,i)=>'<button data-i="'+(100+i)+'" class="c'+i+'">'+n+'</button>').join('');box.innerHTML='<h2>'+(names.length?'Кто ты?':'Какая команда?')+'</h2><div class="names'+(names.length?'':' col')+'">'+(names.length?names.map((n,i)=>G.m.length&&G.m[i]<0?'':'<button data-i="'+i+'" class="c'+(G.m[i]!=null?G.m[i]:'')+'">'+n.replace(/</g,'')+'</button>').join(''):trio)+'</div>'+(names.length?'<p>Один телефон на всю команду</p><div class="names one">'+trio+'</div>':'')+'<div class="net">'+nt+'</div>';
+    box.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{me=+b.dataset.i;try{sessionStorage.setItem('bz-'+room,me)}catch(e){}hello();awake();draw()});return}
+  const t=team(),nm=me>=100?'':names[me]||'';let big='',sm='',cls='';
+  if(t==null){big='Ждём';sm='Ведущий ещё не распределил команды';cls='dim'}
+  else if(G.s==='o'){if(G.o[t]){big='Мимо';sm='Ваша команда уже отвечала';cls='dim'}else if(now()<lockT){big='Штраф';sm='Нажали раньше времени';cls='dim'}else if(sent===G.n){big='Принято';cls=''}else big='Жми!'}
+  else if(G.s==='r'){big='Слушаем';sm=note||'Жать можно, когда ведущий откроет ответы';cls='dim'}
+  else if(G.s==='a'){if(G.w===me){big='Отвечай!';cls='mine'}else{big=G.t===t?'Наши!':'Ждём';sm='Отвечает '+['красная','синяя','чёрная'][G.t]+' команда';cls=G.t===t?'':'dim'}}
+  else if(G.z){big='Проверка';sm=note||'Нажмите, ноутбук ответит звуком'}
+  else{big='Кнопка';sm=note||'Ждём следующий вопрос';cls='dim'}
+  box.innerHTML='<div class="head"><span>'+nm.replace(/</g,'')+(t==null?'':(nm?' · ':'')+TEAM[t])+'</span><button>Это не я</button></div><button class="hit '+cls+'" style="--c:'+(COL[t]||'#5d756b')+';font-size:min(110px,'+(106/big.length).toFixed(1)+'vw)">'+big+(sm?'<small>'+sm+'</small>':'')+'</button><div class="net">'+nt+'</div>';
+  box.querySelector('.head button').onclick=()=>{me=null;try{sessionStorage.removeItem('bz-'+room)}catch(e){}draw()};
+  box.querySelector('.hit').addEventListener('pointerdown',press)}
+draw();awake();
+})();
+</script>
+<!--КОНЕЦ-->
+</body>
+</html>
